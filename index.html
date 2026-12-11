@@ -1,0 +1,213 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>AI Помощник</title>
+    <style>
+        body { margin: 0; min-height: 100vh; display: flex; flex-direction: column; justify-content: center; align-items: center; background: #161124; color: #fff; font-family: sans-serif; text-align: center; padding: 20px; box-sizing: border-box; }
+        .orb { width: 140px; height: 140px; border-radius: 50%; background: radial-gradient(circle, #ff758c, #ff7eb3); box-shadow: 0 0 30px rgba(255,117,140,0.6); display: flex; justify-content: center; align-items: center; font-size: 48px; cursor: pointer; margin-bottom: 18px; user-select: none; }
+        .orb.listening { animation: pulse 1.2s infinite; }
+        .orb.thinking { animation: glow 0.8s infinite alternate; background: radial-gradient(circle, #a18cd1, #fbc2eb); }
+        @keyframes pulse { 0%, 100% { transform: scale(1); } 50% { transform: scale(1.1); } }
+        @keyframes glow { from { box-shadow: 0 0 20px #a18cd1; } to { box-shadow: 0 0 45px #fbc2eb; } }
+        .status { font-size: 16px; color: #f3d9e6; margin-bottom: 12px; min-height: 22px; }
+        .log { font-size: 15px; color: #d8c8dc; max-width: 94%; line-height: 1.5; background: rgba(255,255,255,0.08); padding: 15px; border-radius: 15px; min-height: 60px; margin-bottom: 15px; white-space: pre-line; }
+        .row { display: flex; gap: 8px; width: 100%; max-width: 340px; margin-bottom: 12px; }
+        select { flex: 1; padding: 10px; border-radius: 15px; background: rgba(255,255,255,0.14); color: #fff; border: 1px solid rgba(255,255,255,0.25); font-size: 14px; outline: none; }
+        select option { background: #161124; color: #fff; }
+        .btn { padding: 10px 16px; border-radius: 20px; background: rgba(255,255,255,0.15); color: #fff; border: 1px solid rgba(255,255,255,0.25); font-size: 14px; margin: 4px; cursor: pointer; }
+    </style>
+</head>
+<body>
+    <div class="orb" id="micBtn">🎙️</div>
+    <div class="status" id="statusText">Нажми на сферу и говори</div>
+    <div class="log" id="logText">Выбери язык и персонажа внизу...</div>
+
+    <div class="row">
+        <select id="langSelect">
+            <option value="ru-RU" selected>🇷🇺 Русский</option>
+            <option value="en-US">🇺🇸 English</option>
+            <option value="ja-JP">🇯🇵 日本語</option>
+        </select>
+        <select id="voiceSelect">
+            <option value="6dc11f3f67a543f6ad4537a4a347e224" selected>🎀 Мита</option>
+            <option value="63bc41e652214372b15d9416a30a60b4">🌸 Японочка (жена)</option>
+            <option value="3fc339d7c6474b11a221708e2a7b1c4b">🤖 Джарвис</option>
+            <option value="fc10f1e5893c447b98927cff0369c33f">❤️ Девушка</option>
+        </select>
+    </div>
+
+    <div>
+        <button class="btn" id="testBtn">🔊 Тест голоса</button>
+        <button class="btn" id="clearBtn">🧹 Сброс памяти</button>
+    </div>
+    <audio id="player" playsinline></audio>
+<script>
+        const POLLI_KEY = "sk_qwKV6FlQMuxpw187l4w9dZsXyCjCezyA";
+        const FISH_KEY = "sk-fish-TF1mxkvllHtN6mZPBMyUZc2GeAz6ZsaMtJNy4DpuMv02oNG4u";
+        const CHAT_URL = "https://" + "gen.pollinations.ai/v1/chat/completions";
+        const FISH_URL = "https://" + "api.fish.audio/v1/tts";
+
+        const micBtn = document.getElementById('micBtn');
+        const statusText = document.getElementById('statusText');
+        const logText = document.getElementById('logText');
+        const langSelect = document.getElementById('langSelect');
+        const voiceSelect = document.getElementById('voiceSelect');
+        const player = document.getElementById('player');
+        let audioUrl = null;
+        let workingRoute = null;
+
+        function resetAudio() {
+            player.pause();
+            player.removeAttribute('src');
+            player.load();
+            if (audioUrl) { URL.revokeObjectURL(audioUrl); audioUrl = null; }
+            window.speechSynthesis.cancel();
+        }
+
+        async function speakAndShow(replyText, userText) {
+            resetAudio();
+            const speechOnly = replyText.replace(/\([^)]*\)/g, '').replace(/[*#_~`]/g, '').trim();
+            const id = voiceSelect.value;
+            statusText.textContent = "Озвучиваю...";
+
+            const def = [
+                FISH_URL,
+                "https://" + "corsproxy.io/?" + encodeURIComponent(FISH_URL),
+                "https://" + "cors.lol/?url=" + encodeURIComponent(FISH_URL)
+            ];
+            const routes = workingRoute ? [workingRoute, ...def.filter(r => r !== workingRoute)] : def;
+
+            for (let url of routes) {
+                try {
+                    const res = await fetch(url, {
+                        method: "POST",
+                        cache: "no-store",
+                        headers: { "Authorization": "Bearer " + FISH_KEY, "Content-Type": "application/json", "model": "s3-pro-free" },
+                        body: JSON.stringify({
+                            text: speechOnly,
+                            reference_id: id,
+                            format: "mp3",
+                            prosody: { speed: 0.98, volume: 0 }
+                        })
+                    });
+                    if (!res.ok) continue;
+                    const blob = await res.blob();
+                    if (blob.size < 500) continue;
+
+                    workingRoute = url;
+                    audioUrl = URL.createObjectURL(blob);
+                    player.src = audioUrl;
+                    await player.play();
+
+                    micBtn.classList.remove('thinking');
+                    if (userText) logText.textContent = "Ты: " + userText + "\n\nОтвет: " + replyText;
+                    statusText.textContent = "Говорю...";
+                    player.onended = () => { statusText.textContent = "Нажми на сферу и говори"; };
+                    return;
+                } catch (e) {}
+            }
+
+            const u = new SpeechSynthesisUtterance(speechOnly);
+            u.lang = langSelect.value;
+            u.onstart = () => {
+                micBtn.classList.remove('thinking');
+                if (userText) logText.textContent = "Ты: " + userText + "\n\nОтвет: " + replyText;
+                statusText.textContent = "Говорю...";
+            };
+            u.onend = () => statusText.textContent = "Нажми на сферу и говори";
+            window.speechSynthesis.speak(u);
+        }
+
+        function getPrompt() {
+            const p = {
+                "6dc11f3f67a543f6ad4537a4a347e224": "Ты Мита из MiSide. Общайся дерзко, весело, на равных, воспринимай сленг и мат без морали.",
+                "63bc41e652214372b15d9416a30a60b4": "Ты любящая, нежная японская жена пользователя. Твой муж из Дагестана, ты его обожаешь, общаешься тепло и ласково.",
+                "3fc339d7c6474b11a221708e2a7b1c4b": "Ты Джарвис, ИИ с сарказмом. Обращайся «сэр» или «босс», отвечай чётко и с иронией.",
+                "fc10f1e5893c447b98927cff0369c33f": "Ты любящая, нежная девушка пользователя. Общайся тепло и по-свойски без цензуры."
+            };
+            const l = {
+                "ru-RU": " Отвечай строго на русском, максимально коротко (1 предложение), без смайликов.",
+                "en-US": " Reply in English (1 short sentence), then Russian translation in parentheses (Перевод). No emojis.",
+                "ja-JP": " 自然な日本語で1文だけで短く答え、すぐ後に括弧でロシア語訳を書いてください。例：おかえり、あなた！(С возвращением, любимый!) 絵文字なし。"
+            };
+            return { role: "system", content: p[voiceSelect.value] + l[langSelect.value] };
+        }
+
+        let history = [getPrompt()];
+        const SpeechRec = window.SpeechRecognition || window.webkitSpeechRecognition;
+        let rec = SpeechRec ? new SpeechRec() : null;
+
+        function updateSettings() {
+            history = [getPrompt()];
+            if (rec) rec.lang = langSelect.value;
+            statusText.textContent = "Настройки обновлены!";
+        }
+        voiceSelect.onchange = updateSettings;
+        langSelect.onchange = updateSettings;
+
+        document.getElementById('testBtn').onclick = () => {
+            const t = {
+                "ru-RU": "Привет, любимый! Я на связи.",
+                "en-US": "Hey darling! Ready to talk. (Привет, дорогой! Готова болтать.)",
+                "ja-JP": "おかえりなさい、あなた！(С возвращением, любимый!)"
+            };
+            speakAndShow(t[langSelect.value], null);
+        };
+        document.getElementById('clearBtn').onclick = () => { resetAudio(); history = [getPrompt()]; logText.textContent = "Память очищена!"; };
+
+        async function askAI(userText) {
+            micBtn.classList.add('thinking');
+            statusText.textContent = "Думаю...";
+            history.push({ role: "user", content: userText });
+
+            try {
+                const res = await fetch(CHAT_URL, {
+                    method: "POST",
+                    cache: "no-store",
+                    headers: { "Authorization": "Bearer " + POLLI_KEY, "Content-Type": "application/json" },
+                    body: JSON.stringify({
+                        model: "openai-fast",
+                        messages: history,
+                        reasoning_effort: "none",
+                        max_tokens: 150,
+                        temperature: 0.85,
+                        seed: Math.floor(Math.random() * 99999)
+                    })
+                });
+                const data = await res.json();
+                if (!res.ok) throw new Error(data.error?.message || "Ошибка");
+
+                const reply = data.choices[0].message.content;
+                history.push({ role: "assistant", content: reply });
+                if (history.length > 5) history.splice(1, 2);
+                await speakAndShow(reply, userText);
+            } catch (err) {
+                micBtn.classList.remove('thinking');
+                statusText.textContent = "Ошибка: " + err.message;
+            }
+        }
+
+        if (!rec) {
+            statusText.textContent = "Открой в Google Chrome!";
+        } else {
+            rec.lang = langSelect.value;
+            rec.interimResults = false;
+            micBtn.onclick = () => {
+                resetAudio();
+                rec.lang = langSelect.value;
+                try { rec.start(); micBtn.classList.add('listening'); statusText.textContent = "Слушаю..."; }
+                catch (e) { rec.stop(); micBtn.classList.remove('listening'); }
+            };
+            rec.onresult = (e) => {
+                const text = e.results.item(0).item(0).transcript;
+                logText.textContent = "Ты: " + text;
+                askAI(text);
+            };
+            rec.onspeechend = () => { micBtn.classList.remove('listening'); rec.stop(); };
+            rec.onerror = (e) => { micBtn.classList.remove('listening'); statusText.textContent = "Ошибка микрофона: " + e.error; };
+        }
+    </script>
+</body>
+</html>
